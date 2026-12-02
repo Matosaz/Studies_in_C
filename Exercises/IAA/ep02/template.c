@@ -59,7 +59,7 @@ typedef struct{
 typedef struct{
     int tipo;
     posicao_t posicao;
-    int dir_l, dir_c; 
+    int dir_l, dir_c, dir_diag; 
     //dir_l: direção da linha, dir_c: direção da coluna
     //1 = direita/cima, -1 = esquerda/baixo
 } inimigo_t;
@@ -78,7 +78,10 @@ typedef struct{
     tipo_cel_t tipo;
     inimigo_t *inimigos;
     posicao_t entrada, saida;
-    caminho_t melhor_caminho;
+    caminho_t mais_rico;
+    caminho_t mais_seguro;
+    caminho_t mais_curto;
+    bool encontrou_saida;
     int direcoes[4]; //0: Cima, 1: Direita, 2: Baixo, 3: Esquerda
 } labirinto_t;
 
@@ -94,8 +97,7 @@ void definir_sentido_ini(inimigo_t *inimigo){
             inimigo->dir_l = -1; //Inicia indo para cima
             break;
         case 2:
-            inimigo->dir_l = -1; //Inicia indo para cima
-            inimigo->dir_c = 1; //Inicia indo para a direita
+            inimigo->dir_diag = 0;
             break;
         default:
             break;
@@ -123,8 +125,8 @@ void mover_inimigo(inimigo_t *inimigo, labirinto_t *labirinto){
     int col = inimigo->posicao.col;
     switch(inimigo->tipo){
         case 0:
-            col += inimigo->dir_c; //Movimento inicial para a direita
-            if(!livre_inimigos(lin, col, labirinto)){
+        if(!livre_inimigos(lin, col + inimigo->dir_c, labirinto)){
+                col += inimigo->dir_c; //Movimento inicial para a direita
                 inimigo->dir_c *= -1; //Inverte a direção
                 col = inimigo->posicao.col + inimigo->dir_c; //Movimento para a esquerda
                 if(!livre_inimigos(lin, col, labirinto)){
@@ -146,28 +148,31 @@ void mover_inimigo(inimigo_t *inimigo, labirinto_t *labirinto){
             break;
         
         case 2:
+
+            static const int DIAG_L[4] = {-1, 1, -1, 1};
+            static const int DIAG_C[4] = {1, 1, -1, -1};
             //Movimento Diagonal (Cima-Direita, Baixo-Direita, Cima-Esquerda, Baixo-Esquerda)
             col += inimigo->dir_c; //Cima-Direita
             lin += inimigo->dir_l;
-            if(col < 0 || col >= labirinto->col || lin < 0 || lin >= labirinto->lin){
-              inimigo->dir_l *= -1; //Inverte dir_l -> baixo
-              lin = inimigo->posicao.lin + inimigo->dir_l;
-              col = inimigo->posicao.col + inimigo->dir_c;
+            
+            int dir_inicial = inimigo->dir_diag;
+            bool moveu = false;
+
+            for(int i = 0; i < 4; i++){
+                int dir = (dir_inicial + i) % 4;
+                int prox_l = lin + DIAG_L[dir];
+                int prox_c = col + DIAG_C[dir];
+
+                if(prox_l >= 0 && prox_l < labirinto->lin && prox_c >= 0 && prox_c < labirinto->col){
+                    lin = prox_l;
+                    col = prox_c;
+                    inimigo->dir_diag = dir;
+                    moveu = true;
+                    break;
+                }                
             }
-            if(col < 0 || col >= labirinto->col || lin < 0 || lin >= labirinto->lin){
-              inimigo->dir_l *= -1; //Inverte ambos: dir_l -> cima e dir_c -> esquerda
-              inimigo->dir_c *= -1;
-              lin = inimigo->posicao.lin + inimigo->dir_l;
-              col = inimigo->posicao.col + inimigo->dir_c;
-            }
-            if(col < 0 || col >= labirinto->col || lin < 0 || lin >= labirinto->lin){
-              inimigo->dir_l *= -1; //Inverte dir_l ->baixo.
-              lin = inimigo->posicao.lin + inimigo->dir_l;
-              col = inimigo->posicao.col + inimigo->dir_c;
-            }
-            if(col < 0 || col >= labirinto->col || lin < 0 || lin >= labirinto->lin){
-                lin = inimigo->posicao.lin;
-                col = inimigo->posicao.col;
+            if(!moveu){
+                inimigo->dir_diag = dir_inicial;
             }
             break;
         
@@ -204,7 +209,8 @@ int grau_risco(int lin, int col, labirinto_t *labirinto){
     return risco;
 }
 
-bool casa_valida(int lin, int col, labirinto_t *labirinto){
+
+bool casa_valida(int lin, int col, bool tem_chave,labirinto_t *labirinto){
     if(lin < 0 || lin >= labirinto->lin || col < 0 || col >= labirinto->col){
         return false; //Fora da matriz;
     }
@@ -213,7 +219,7 @@ bool casa_valida(int lin, int col, labirinto_t *labirinto){
     if(casa.valor == labirinto->tipo.parede || casa.visitada){
         return false; //Casa inválida (Parede ou inimigo);
     }
-    if(casa.valor == labirinto->tipo.saida && !labirinto->tipo.chave) return false; //Casa de saída sem chave
+    if(casa.valor == labirinto->tipo.saida && !tem_chave) return false; //Casa de saída sem chave
     
     for(int i = 0; i < labirinto->n_inimigos; i++){
         if(lin == labirinto->inimigos[i].posicao.lin && col == labirinto->inimigos[i].posicao.col){
@@ -223,10 +229,110 @@ bool casa_valida(int lin, int col, labirinto_t *labirinto){
     return true;
 }
 
+void atualizar_mais_rico(caminho_t atual, labirinto_t *lab){
+    caminho_t mais_rico = lab->mais_rico;
+    if(atual.n_moedas > mais_rico.n_moedas || 
+      (atual.n_moedas == mais_rico.n_moedas && atual.n_passos < mais_rico.n_passos)){
+        lab->mais_rico = atual;
+    }
+}
+void atualizar_mais_seguro(caminho_t atual, labirinto_t *lab){
+    caminho_t mais_seguro = lab->mais_seguro;
+    if(atual.grau_risco < mais_seguro.grau_risco || 
+      (atual.grau_risco == mais_seguro.grau_risco && atual.n_moedas > mais_seguro.n_moedas)){
+        lab->mais_seguro = atual;
+    }
+}
+void atualizar_mais_curto(caminho_t atual, labirinto_t *lab){
+    caminho_t mais_curto = lab->mais_curto;
+    if(atual.n_passos < mais_curto.n_passos  || 
+      (atual.n_passos == mais_curto.n_passos && atual.grau_risco < mais_curto.grau_risco) ||
+      (atual.n_passos == mais_curto.n_passos && atual.grau_risco == mais_curto.grau_risco && atual.n_moedas > mais_curto.n_moedas)){
+        lab->mais_curto = atual;
+    }
+}
+
+void percorrer_labirinto(labirinto_t *lab, int lin, int col, caminho_t atual){
+    if(!casa_valida(lin, col,atual.tem_chave, lab)) return;
+
+    
+    atual.grau_risco += grau_risco(lin, col, lab); ; //Soma os riscos a cada passo;
+
+
+    bool coletou_moeda = false;
+    bool coletou_chave = false;
+
+    celula_t *casa = &lab->matriz[lin][col];
+
+    if(casa->valor == lab->tipo.moeda){
+        atual.n_moedas++;
+        casa->valor = 0; //Remove a moeda após coletá-la;
+        coletou_moeda = true;
+    }
+    else if(casa->valor == lab->tipo.chave){
+        atual.tem_chave = true;
+        casa->valor = 0;
+        coletou_chave = true;
+    }
+
+    if(casa->valor == lab->tipo.saida){  
+        if(!lab->encontrou_saida){
+            lab->mais_rico = atual;
+            lab->mais_seguro = atual;
+            lab->mais_curto = atual;
+            lab->encontrou_saida = true;
+        }
+        else{
+            atualizar_mais_rico(atual, lab);
+            atualizar_mais_seguro(atual, lab);
+            atualizar_mais_curto(atual, lab);
+        }
+        if(coletou_moeda) casa->valor = lab->tipo.moeda;
+        if(coletou_chave) casa->valor = lab->tipo.chave;
+        return;
+    }
+    casa->visitada = true;
+
+    //Direções:
+    // 0 = Cima     1 = Direita     2 = Baixo   3 = Esquerda
+    static const int DESL_LIN[4] = {-1, 0, 1, 0};
+    static const int DESL_COL[4] = {0, 1, 0, -1};
+
+    inimigo_t *save_inimigos = NULL;
+    if(lab->n_inimigos > 0){
+        save_inimigos = malloc(lab->n_inimigos * sizeof(inimigo_t));
+        salvar_pos_inimigos(lab, save_inimigos);
+    }
+
+    for(int dir= 0; dir < 4; dir++){
+        int dir_atual = lab->direcoes[dir];
+        int prox_lin = lin + DESL_LIN[dir_atual];
+        int prox_col = col + DESL_COL[dir_atual];
+        
+        if(lab->n_inimigos > 0) mover_inimigos(lab);
+        
+        caminho_t prox = atual;
+        prox.n_passos++;
+        
+        percorrer_labirinto(lab, prox_lin, prox_col, prox);
+        if(lab->n_inimigos > 0) restaurar_pos_inimigos(lab, save_inimigos);
+    }
+
+    free(save_inimigos);
+    
+    casa->visitada = false;
+    if(coletou_moeda) casa->valor = lab->tipo.moeda;
+    if(coletou_chave) casa->valor = lab->tipo.chave;
+}
+
+
 void preencher_matriz(int lin, int col, labirinto_t *labirinto){
     for(int i = 0; i < lin; i++){
         for(int j = 0; j < col; j++){
             scanf("%d", &labirinto->matriz[i][j].valor); //Preenchendo a matriz com os valores de cada casa
+            if(labirinto->matriz[i][j].valor == -2){
+                labirinto->matriz[i][j].valor = 0;
+            }
         }
     }
 }
@@ -253,27 +359,33 @@ void exibir(labirinto_t *labirinto){
     printf("Direcoes: %d %d %d %d\n", labirinto->direcoes[0], labirinto->direcoes[1], labirinto->direcoes[2], labirinto->direcoes[3]);
     printf("Tipos: Entrada: %d, Saida: %d, Moeda: %d, Chave: %d\n", labirinto->tipo.entrada, labirinto->tipo.saida, labirinto->tipo.moeda, labirinto->tipo.chave);
     printf("Numero de inimigos: %d\n", labirinto->n_inimigos);
-    printf("Risco: %d", labirinto->matriz[4][2].risco);
 }
 
-void exibir_riscos(labirinto_t *labirinto){
+void liberar(labirinto_t *labirinto){
     for(int i = 0; i < labirinto->lin; i++){
-        for(int j = 0; j < labirinto->col; j++){
-            printf("%d ", labirinto->matriz[i][j].risco);
-        }
-        printf("\n");
+        free(labirinto->matriz[i]);
     }
+    free(labirinto->matriz);
+    free(labirinto->inimigos);
+    free(labirinto);
 }
+
 
 int main(){
-    int lin, col;
-    labirinto_t *labirinto = (labirinto_t *) malloc(sizeof(labirinto_t));
+    labirinto_t *labirinto = (labirinto_t *)malloc(sizeof(labirinto_t));
+    caminho_t inicio;
     labirinto->tipo.parede = -1;
+    labirinto->encontrou_saida = false;
+    inicio.n_passos = 0;
+    inicio.n_moedas = 0;
+    inicio.grau_risco = 0;
+    inicio.tem_chave = false;
+
     scanf("%d %d", &labirinto->lin, &labirinto->col); //Linhas e colunas da matriz
     scanf("%d %d", &labirinto->entrada.lin, &labirinto->entrada.col); //Porta de entrada
     scanf("%d %d", &labirinto->saida.lin, &labirinto->saida.col); //Porta de saída
     scanf("%d %d %d %d", &labirinto->direcoes[0], &labirinto->direcoes[1], &labirinto->direcoes[2], &labirinto->direcoes[3]); //Direções a serem seguidas
-    scanf("%d %d %d %d", &labirinto->tipo.entrada, &labirinto->tipo.saida, &labirinto->tipo.moeda, &labirinto->tipo.chave); //Valores que serão utilizdas na matriz para representar cada item
+    scanf("%d %d %d %d", &labirinto->tipo.moeda, &labirinto->tipo.chave, &labirinto->tipo.entrada, &labirinto->tipo.saida); //Valores que serão utilizdas na matriz para representar cada item
     scanf("%d", &labirinto->n_inimigos); //Número de inimigos na matriz
     
     labirinto->matriz = alocar_matriz(labirinto->lin, labirinto->col);
@@ -285,5 +397,24 @@ int main(){
 
     preencher_matriz(labirinto->lin, labirinto->col, labirinto);
     exibir(labirinto);
+    percorrer_labirinto(labirinto, labirinto->entrada.lin, labirinto->entrada.col, inicio);
+
+
+    if(labirinto->encontrou_saida){
+        caminho_t mais_curto = labirinto->mais_curto;
+        caminho_t mais_rico = labirinto->mais_rico;
+        caminho_t mais_seguro = labirinto->mais_seguro;
+
+        printf("CAMINHO MAIS CURTO:");
+        printf("M=%d P=%d R=%d\n", mais_curto.n_moedas,mais_curto.n_passos,mais_curto.grau_risco);
+        printf("\n");
+        printf("CAMINHO MAIS SEGURO:");
+        printf("M=%d P=%d R=%d\n", mais_seguro.n_moedas,mais_seguro.n_passos,mais_seguro.grau_risco);
+        printf("\n");
+        printf("CAMINHO MAIS RICO:");
+        printf("M=%d P=%d R=%d\n", mais_rico.n_moedas,mais_rico.n_passos,mais_rico.grau_risco);
+    }
+    liberar(labirinto);
+
     return 0;
 }
