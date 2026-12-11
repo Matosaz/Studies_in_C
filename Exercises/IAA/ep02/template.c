@@ -340,10 +340,10 @@ void percorrer_labirinto(labirinto_t *lab, int lin, int col, caminho_t atual){
 }
 
 
-void preencher_matriz(int lin, int col, labirinto_t *labirinto){
+void preencher_matriz(FILE *entrada, int lin, int col, labirinto_t *labirinto){
     for(int i = 0; i < lin; i++){
         for(int j = 0; j < col; j++){
-            scanf("%d", &labirinto->matriz[i][j].valor); //Preenchendo a matriz com os valores de cada casa
+            fscanf(entrada, "%d", &labirinto->matriz[i][j].valor); //Preenchendo a matriz com os valores de cada casa
             if(labirinto->matriz[i][j].valor == -2){
                 labirinto->matriz[i][j].valor = 0;
             }
@@ -361,18 +361,18 @@ celula_t **alocar_matriz(int lin, int col){
     return m;
 }
 
-void exibir(labirinto_t *labirinto){
+void exibir(FILE *saida, labirinto_t *labirinto){
     for(int i = 0; i < labirinto->lin; i++){
         for(int j = 0; j < labirinto->col; j++){
-            printf("%d ", labirinto->matriz[i][j].valor);
+            fprintf(saida, "%d ", labirinto->matriz[i][j].valor);
         }
-        printf("\n");
+        fprintf(saida, "\n");
     }
-    printf("Entrada: (%d, %d)\n", labirinto->entrada.lin, labirinto->entrada.col);
-    printf("Saida: (%d, %d)\n", labirinto->saida.lin, labirinto->saida.col);
-    printf("Direcoes: %d %d %d %d\n", labirinto->direcoes[0], labirinto->direcoes[1], labirinto->direcoes[2], labirinto->direcoes[3]);
-    printf("Tipos: Entrada: %d, Saida: %d, Moeda: %d, Chave: %d\n", labirinto->tipo.entrada, labirinto->tipo.saida, labirinto->tipo.moeda, labirinto->tipo.chave);
-    printf("Numero de inimigos: %d\n", labirinto->n_inimigos);
+    fprintf(saida, "Entrada: (%d, %d)\n", labirinto->entrada.lin, labirinto->entrada.col);
+    fprintf(saida, "Saida: (%d, %d)\n", labirinto->saida.lin, labirinto->saida.col);
+    fprintf(saida, "Direcoes: %d %d %d %d\n", labirinto->direcoes[0], labirinto->direcoes[1], labirinto->direcoes[2], labirinto->direcoes[3]);
+    fprintf(saida, "Tipos: Entrada: %d, Saida: %d, Moeda: %d, Chave: %d\n", labirinto->tipo.entrada, labirinto->tipo.saida, labirinto->tipo.moeda, labirinto->tipo.chave);
+    fprintf(saida, "Numero de inimigos: %d\n", labirinto->n_inimigos);
 }
 
 void liberar(labirinto_t *labirinto){
@@ -386,51 +386,71 @@ void liberar(labirinto_t *labirinto){
 
 
 int main(){
-    labirinto_t *labirinto = (labirinto_t *)malloc(sizeof(labirinto_t));
-    caminho_t inicio;
-    labirinto->tipo.parede = -1;
-    labirinto->encontrou_saida = false;
-    inicio.n_passos = 0;
-    inicio.n_moedas = 0;
-    inicio.grau_risco = 0;
-    inicio.tem_chave = false;
 
-    scanf("%d %d", &labirinto->lin, &labirinto->col); //Linhas e colunas da matriz
-    scanf("%d %d", &labirinto->entrada.lin, &labirinto->entrada.col); //Porta de entrada
-    scanf("%d %d", &labirinto->saida.lin, &labirinto->saida.col); //Porta de saída
-    scanf("%d %d %d %d", &labirinto->direcoes[0], &labirinto->direcoes[1], &labirinto->direcoes[2], &labirinto->direcoes[3]); //Direções a serem seguidas
-    scanf("%d %d %d %d", &labirinto->tipo.moeda, &labirinto->tipo.chave, &labirinto->tipo.entrada, &labirinto->tipo.saida); //Valores que serão utilizdas na matriz para representar cada item
-    scanf("%d", &labirinto->n_inimigos); //Número de inimigos na matriz
-    
-    labirinto->matriz = alocar_matriz(labirinto->lin, labirinto->col);
-    labirinto->inimigos = malloc(labirinto->n_inimigos * sizeof(inimigo_t)); //Vetor de Struct que armazena o tipo e as posições dos inimigos
-    for(int i = 0; i < labirinto->n_inimigos; i++){
-        scanf("%d %d %d", &labirinto->inimigos[i].tipo, &labirinto->inimigos[i].posicao.lin, &labirinto->inimigos[i].posicao.col);// Tipo + Posições (x,y) dos inimigos;
-        definir_sentido_ini(&labirinto->inimigos[i]);
+    int x = 1;
+
+    while(true){
+        char nome_entrada[32], nome_saida[32];
+        sprintf(nome_entrada, "entrada%d.txt", x);
+        sprintf(nome_saida, "saida%d.txt", x);
+
+        FILE *entrada = fopen(nome_entrada, "r");
+        if(entrada == NULL) break;
+        
+        FILE *saida = fopen(nome_saida, "w");
+        if(saida == NULL){
+            printf("Erro ao criar %s\n", nome_saida);
+            fclose(entrada);
+            break;
+        }
+
+        labirinto_t *labirinto = (labirinto_t *)malloc(sizeof(labirinto_t));
+        caminho_t inicio;
+        labirinto->tipo.parede = -1;
+        labirinto->encontrou_saida = false;
+        inicio.n_passos = 0;
+        inicio.n_moedas = 0;
+        inicio.grau_risco = 0;
+        inicio.tem_chave = false;
+
+        fscanf(entrada, "%d %d", &labirinto->lin, &labirinto->col); //Linhas e colunas da matriz
+        fscanf(entrada, "%d %d", &labirinto->entrada.lin, &labirinto->entrada.col); //Porta de entrada
+        fscanf(entrada, "%d %d", &labirinto->saida.lin, &labirinto->saida.col); //Porta de saída
+        fscanf(entrada, "%d %d %d %d", &labirinto->direcoes[0], &labirinto->direcoes[1], &labirinto->direcoes[2], &labirinto->direcoes[3]); //Direções a serem seguidas
+        fscanf(entrada, "%d %d %d %d", &labirinto->tipo.moeda, &labirinto->tipo.chave, &labirinto->tipo.entrada, &labirinto->tipo.saida); //Valores que serão utilizdas na matriz para representar cada item
+        fscanf(entrada, "%d", &labirinto->n_inimigos); //Número de inimigos na matriz
+        
+        labirinto->matriz = alocar_matriz(labirinto->lin, labirinto->col);
+        labirinto->inimigos = malloc(labirinto->n_inimigos * sizeof(inimigo_t)); //Vetor de Struct que armazena o tipo e as posições dos inimigos
+        for(int i = 0; i < labirinto->n_inimigos; i++){
+            fscanf(entrada, "%d %d %d", &labirinto->inimigos[i].tipo, &labirinto->inimigos[i].posicao.lin, &labirinto->inimigos[i].posicao.col);// Tipo + Posições (x,y) dos inimigos;
+            definir_sentido_ini(&labirinto->inimigos[i]);
+        }
+
+        preencher_matriz(entrada, labirinto->lin, labirinto->col, labirinto);
+        percorrer_labirinto(labirinto, labirinto->entrada.lin, labirinto->entrada.col, inicio);
+
+
+        if(labirinto->encontrou_saida){
+            caminho_t mais_curto = labirinto->mais_curto;
+            caminho_t mais_rico = labirinto->mais_rico;
+            caminho_t mais_seguro = labirinto->mais_seguro;
+
+            fprintf(saida, "CAMINHO MAIS CURTO:");
+            fprintf(saida, "\nM=%d P=%d R=%d\n", mais_curto.n_moedas,mais_curto.n_passos,mais_curto.grau_risco);
+            fprintf(saida, "CAMINHO MAIS SEGURO:");
+            fprintf(saida, "\nM=%d P=%d R=%d\n", mais_seguro.n_moedas,mais_seguro.n_passos,mais_seguro.grau_risco);
+            fprintf(saida, "CAMINHO MAIS RICO:");
+            fprintf(saida, "\nM=%d P=%d R=%d", mais_rico.n_moedas,mais_rico.n_passos,mais_rico.grau_risco);
+        }
+        else{
+        fprintf(saida, "0");
+        }
+        
+        liberar(labirinto);
+        fclose(entrada);
+        fclose(saida);
+        x++;
     }
-
-    preencher_matriz(labirinto->lin, labirinto->col, labirinto);
-    percorrer_labirinto(labirinto, labirinto->entrada.lin, labirinto->entrada.col, inicio);
-
-
-    if(labirinto->encontrou_saida){
-        caminho_t mais_curto = labirinto->mais_curto;
-        caminho_t mais_rico = labirinto->mais_rico;
-        caminho_t mais_seguro = labirinto->mais_seguro;
-
-        printf("CAMINHO MAIS CURTO:");
-        printf("M=%d P=%d R=%d\n", mais_curto.n_moedas,mais_curto.n_passos,mais_curto.grau_risco);
-        printf("\n");
-        printf("CAMINHO MAIS SEGURO:");
-        printf("M=%d P=%d R=%d\n", mais_seguro.n_moedas,mais_seguro.n_passos,mais_seguro.grau_risco);
-        printf("\n");
-        printf("CAMINHO MAIS RICO:");
-        printf("M=%d P=%d R=%d\n", mais_rico.n_moedas,mais_rico.n_passos,mais_rico.grau_risco);
-    }
-    else{
-        printf("0");
-    }
-    liberar(labirinto);
-
     return 0;
 }
